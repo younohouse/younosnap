@@ -467,6 +467,107 @@ section.block{
   font-size:12px;
   color:var(--sub);
   line-height:1.55;
+  word-break:keep-all;
+}
+
+/* ---------- Zero-won Partner Calculator ---------- */
+.zero-box{
+  margin-top:16px;
+  padding-top:16px;
+  border-top:1px solid var(--line);
+}
+.zero-head{
+  display:flex;
+  justify-content:space-between;
+  align-items:baseline;
+  gap:8px;
+}
+.zero-label{
+  font-size:13px;
+  font-weight:600;
+  color:var(--ink);
+}
+.zero-tag{
+  font-size:11.5px;
+  color:var(--sub);
+}
+.zero-stepper-row{
+  margin-top:10px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+}
+.zero-stepper{
+  display:inline-flex;
+  align-items:center;
+  border:1px solid var(--line-strong);
+  background:var(--bg);
+}
+.zero-step-btn{
+  appearance:none;
+  background:none;
+  border:none;
+  width:40px;
+  height:40px;
+  font-size:18px;
+  color:var(--ink);
+  cursor:pointer;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+}
+.zero-step-btn:active{background:var(--surface);}
+.zero-count{
+  min-width:56px;
+  text-align:center;
+  font-size:14.5px;
+  font-weight:600;
+  color:var(--ink);
+}
+.zero-fill-btn{
+  appearance:none;
+  background:var(--ink);
+  color:var(--bg);
+  border:1px solid var(--ink);
+  padding:0 14px;
+  min-height:40px;
+  font-family:"Pretendard",sans-serif;
+  font-size:13px;
+  font-weight:600;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.zero-fill-btn:active{opacity:.82;}
+.zero-result{
+  margin-top:10px;
+  font-size:13px;
+  color:var(--body);
+  line-height:1.55;
+  word-break:keep-all;
+}
+.zero-result strong{color:var(--ink);font-weight:700;}
+.zero-progress{
+  margin-top:8px;
+  height:3px;
+  background:var(--line);
+  overflow:hidden;
+}
+.zero-progress-fill{
+  height:100%;
+  width:0%;
+  background:var(--ink);
+  transition:width .22s ease;
+}
+.rc-zero-badge{
+  display:inline-block;
+  margin-left:6px;
+  font-size:11.5px;
+  font-weight:600;
+  padding:2px 6px;
+  background:var(--ink);
+  color:var(--bg);
+  vertical-align:middle;
 }
 
 /* ---------- Info Rows ---------- */
@@ -919,6 +1020,26 @@ section.block{
             <strong id="rc-balance">350,000원</strong>
           </div>
         </div>
+
+        <div class="zero-box">
+          <div class="zero-head">
+            <span class="zero-label">짝꿍 0원 계산기</span>
+            <span class="zero-tag">건당 -5만 원 · 27.03까지</span>
+          </div>
+          <div class="zero-stepper-row">
+            <div class="zero-stepper" aria-label="짝꿍 계약 건수 조절">
+              <button type="button" class="zero-step-btn" id="partner-minus" aria-label="짝꿍 1건 빼기">−</button>
+              <span class="zero-count" id="partner-count">0명</span>
+              <button type="button" class="zero-step-btn" id="partner-plus" aria-label="짝꿍 1건 추가">+</button>
+            </div>
+            <button type="button" class="zero-fill-btn" id="zero-fill-btn">0원으로 맞추기</button>
+          </div>
+          <div class="zero-progress" aria-hidden="true">
+            <div class="zero-progress-fill" id="zero-progress-fill"></div>
+          </div>
+          <p class="zero-result" id="zero-result"></p>
+        </div>
+
         <p class="rc-note">
           무제한 짝꿍할인은 짝꿍 계약 건수만큼 누적 할인되며, <strong>2027년 3월 계약까지만 유효</strong>합니다.
         </p>
@@ -1076,6 +1197,7 @@ section.block{
   const fmt = n => n.toLocaleString("ko-KR") + "원";
 
   let selectedId = "m-classic";
+  let partnerCount = 0;
   const selectedDisc = new Set();
 
   // Lineup Tabs
@@ -1096,32 +1218,74 @@ section.block{
   });
 
   // Calculator
+  const PARTNER_UNIT = 50000;
   const cpBtns = document.querySelectorAll(".cp-btn");
   const discRows = document.querySelectorAll(".disc-row");
+  const partnerRow = document.querySelector('.disc-row[data-key="partner"]');
   const elName = document.getElementById("rc-product-name");
   const elList = document.getElementById("rc-list");
   const elDisc = document.getElementById("rc-disc");
   const elFinal = document.getElementById("rc-final");
   const elDeposit = document.getElementById("rc-deposit");
   const elBalance = document.getElementById("rc-balance");
+  const elPartnerCount = document.getElementById("partner-count");
+  const elZeroResult = document.getElementById("zero-result");
+  const elZeroFill = document.getElementById("zero-progress-fill");
+  const btnMinus = document.getElementById("partner-minus");
+  const btnPlus = document.getElementById("partner-plus");
+  const btnZeroFill = document.getElementById("zero-fill-btn");
+
+  function syncPartnerRow(){
+    const on = partnerCount > 0;
+    if (on) selectedDisc.add("partner"); else selectedDisc.delete("partner");
+    partnerRow.classList.toggle("on", on);
+    partnerRow.setAttribute("aria-checked", on ? "true" : "false");
+    partnerRow.querySelector(".disc-check").textContent = on ? "✓" : "";
+  }
 
   function renderCalc(){
     const prod = PRODUCTS[selectedId];
-    let discSum = 0;
+    let otherDisc = 0;
     discRows.forEach(r => {
-      if (selectedDisc.has(r.dataset.key)) {
-        discSum += Number(r.dataset.amt);
+      if (r.dataset.key !== "partner" && selectedDisc.has(r.dataset.key)) {
+        otherDisc += Number(r.dataset.amt);
       }
     });
-    const finalAmt = prod.price - discSum;
-    const balanceAmt = finalAmt - prod.deposit;
+    const partnerDisc = partnerCount * PARTNER_UNIT;
+    const rawDisc = otherDisc + partnerDisc;
+    const afterOther = Math.max(0, prod.price - otherDisc);
+    const neededForZero = Math.ceil(afterOther / PARTNER_UNIT);
+    const remainingToZero = Math.max(0, neededForZero - partnerCount);
+
+    const cappedFinal = Math.max(0, prod.price - rawDisc);
+    const effectiveDisc = prod.price - cappedFinal;
+    const balanceAmt = cappedFinal - prod.deposit;
 
     elName.textContent = prod.label;
     elList.textContent = fmt(prod.price);
-    elDisc.textContent = discSum > 0 ? "-" + fmt(discSum) : "0원";
-    elFinal.textContent = fmt(finalAmt);
+    elDisc.textContent = effectiveDisc > 0 ? "-" + fmt(effectiveDisc) : "0원";
+    if (cappedFinal === 0) {
+      elFinal.innerHTML = '0원<span class="rc-zero-badge">0원 달성</span>';
+    } else {
+      elFinal.textContent = fmt(cappedFinal);
+    }
     elDeposit.textContent = fmt(prod.deposit);
-    elBalance.textContent = fmt(balanceAmt);
+    elBalance.textContent = balanceAmt < 0
+      ? "0원 (별도 정산 " + fmt(Math.abs(balanceAmt)) + ")"
+      : fmt(balanceAmt);
+
+    elPartnerCount.textContent = partnerCount + "명";
+    const pct = neededForZero === 0 ? 100 : Math.min(100, Math.round((partnerCount / neededForZero) * 100));
+    elZeroFill.style.width = pct + "%";
+
+    if (remainingToZero === 0) {
+      elZeroResult.innerHTML =
+        '<strong>실결제 0원 달성!</strong> (짝꿍 ' + neededForZero + '명 기준 · 정가 전액 할인)';
+    } else {
+      elZeroResult.innerHTML =
+        '0원까지 짝꿍 <strong>' + remainingToZero + '명</strong> 더 필요 ' +
+        '(총 ' + neededForZero + '명 · 남은 ' + fmt(afterOther) + ' 기준)';
+    }
 
     cpBtns.forEach(b => b.classList.toggle("active", b.dataset.id === selectedId));
   }
@@ -1143,6 +1307,12 @@ section.block{
 
   function toggleDisc(row){
     const key = row.dataset.key;
+    if (key === "partner") {
+      partnerCount = partnerCount > 0 ? 0 : 1;
+      syncPartnerRow();
+      renderCalc();
+      return;
+    }
     const on = !selectedDisc.has(key);
     if (on) selectedDisc.add(key); else selectedDisc.delete(key);
     row.classList.toggle("on", on);
@@ -1159,6 +1329,30 @@ section.block{
         toggleDisc(row);
       }
     });
+  });
+
+  btnMinus.addEventListener("click", () => {
+    partnerCount = Math.max(0, partnerCount - 1);
+    syncPartnerRow();
+    renderCalc();
+  });
+  btnPlus.addEventListener("click", () => {
+    partnerCount = Math.min(30, partnerCount + 1);
+    syncPartnerRow();
+    renderCalc();
+  });
+  btnZeroFill.addEventListener("click", () => {
+    const prod = PRODUCTS[selectedId];
+    let otherDisc = 0;
+    discRows.forEach(r => {
+      if (r.dataset.key !== "partner" && selectedDisc.has(r.dataset.key)) {
+        otherDisc += Number(r.dataset.amt);
+      }
+    });
+    const afterOther = Math.max(0, prod.price - otherDisc);
+    partnerCount = Math.ceil(afterOther / PARTNER_UNIT);
+    syncPartnerRow();
+    renderCalc();
   });
 
   // FAQ
